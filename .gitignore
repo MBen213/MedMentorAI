@@ -1,0 +1,16 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+node_modules/
+frontend/dist/
+.pytest_cache/
+.vscode/
+.idea/
+*.log
+
+# Local lecture files and backups
+data/lectures/
+backups/
