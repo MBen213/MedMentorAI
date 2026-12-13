@@ -24,6 +24,12 @@ type Question = {
   source_page: number
   difficulty: string
 }
+type QuizStats = {
+  quiz_generation_count: number
+  total_questions_generated: number
+  completed_attempts: number
+  average_score: number
+}
 
 const translations = {
   English: {
@@ -124,7 +130,36 @@ export default function App() {
   const [quiz, setQuiz] = useState<Question[]>([])
   const [answers, setAnswers] = useState<Record<number, number>>({})
   const [submitted, setSubmitted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const attemptIdRef = useRef<string | null>(null)
+  const [quizStats, setQuizStats] = useState<QuizStats>({
+    quiz_generation_count: 0,
+    total_questions_generated: 0,
+    completed_attempts: 0,
+    average_score: 0,
+  })
 
+
+  async function refreshQuizStats() {
+    const response = await fetch(`${API}/api/quiz/stats`)
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(data.detail || 'Failed to load quiz statistics.')
+    }
+
+    setQuizStats(data)
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      refreshQuizStats().catch(error => {
+        console.error('Could not load quiz statistics:', error)
+      })
+    }, 0)
+
+    return () => window.clearTimeout(timer)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -276,6 +311,13 @@ export default function App() {
       setQuiz(data.questions)
       setAnswers({})
       setSubmitted(false)
+      attemptIdRef.current = crypto.randomUUID()
+
+      try {
+        await refreshQuizStats()
+      } catch (statsError) {
+        console.error('Could not refresh quiz statistics:', statsError)
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Quiz generation failed.')
     } finally {
@@ -286,6 +328,50 @@ export default function App() {
   const score = quiz.reduce(
     (total, q, i) => total + (answers[i] === q.correct_option ? 1 : 0), 0
   )
+
+  async function submitQuiz() {
+    if (!selectedLecture || quiz.length === 0) return
+
+    setSubmitting(true)
+    setError('')
+
+    if (!attemptIdRef.current) {
+      attemptIdRef.current = crypto.randomUUID()
+    }
+
+    try {
+      const response = await fetch(`${API}/api/quiz/results`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          attempt_id: attemptIdRef.current,
+          lecture_id: selectedLecture,
+          score,
+          total_questions: quiz.length,
+          difficulty,
+          language,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.detail || 'Could not save quiz result.')
+      }
+
+      setSubmitted(true)
+
+      try {
+        await refreshQuizStats()
+      } catch (statsError) {
+        console.error('Could not refresh quiz statistics:', statsError)
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save quiz result.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   function navigate(id: string) {
     setSection(id)
@@ -405,7 +491,7 @@ export default function App() {
               <div className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {[
                   { label: t.uploaded, value: lectures.length, icon: FileText, color: 'bg-blue-50 text-blue-600' },
-                  { label: t.questions, value: quiz.length, icon: Brain, color: 'bg-purple-50 text-purple-600' },
+                  { label: t.questions, value: quizStats.total_questions_generated, icon: Brain, color: 'bg-purple-50 text-purple-600' },
                   { label: t.study, value: 'AI', icon: Activity, color: 'bg-emerald-50 text-emerald-600' },
                 ].map(item => {
                   const Icon = item.icon
@@ -711,10 +797,10 @@ export default function App() {
                     </div>
                   ))}
                   {!submitted ? (
-                    <button onClick={() => setSubmitted(true)} disabled={Object.keys(answers).length !== quiz.length}
-                      className="w-full rounded-xl bg-[#123f50] py-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">{t.submit}</button>
+                    <button onClick={submitQuiz} disabled={submitting || Object.keys(answers).length !== quiz.length}
+                      className="w-full rounded-xl bg-[#123f50] py-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40">{submitting ? t.loading : t.submit}</button>
                   ) : (
-                    <button onClick={() => { setQuiz([]); setAnswers({}); setSubmitted(false) }}
+                    <button onClick={() => { setQuiz([]); setAnswers({}); setSubmitted(false); attemptIdRef.current = null }}
                       className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-4 text-sm font-bold text-slate-700"><RotateCcw size={16} /> {t.retry}</button>
                   )}
                 </div>

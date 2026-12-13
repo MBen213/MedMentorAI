@@ -14,3 +14,12 @@ frontend/dist/
 # Local lecture files and backups
 data/lectures/
 backups/
+
+# Local application data - never publish student documents or quiz history
+data/
+data_backup*/
+import_ready/
+
+# Local backups and temporary files
+*.bak
+*.before_*
